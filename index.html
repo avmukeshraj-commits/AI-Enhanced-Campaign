@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconciliation Triage — demonstrator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ---------------------------------------------------------------
+     Design tokens.
+     The visual language here is an audit ledger: two columns of
+     numbers that are supposed to agree, and a visible measure of how
+     far apart they are. Everything else stays quiet.
+     --------------------------------------------------------------- */
+  :root {
+    --ground:   #EDF0F3;   /* cool paper */
+    --panel:    #FFFFFF;
+    --ink:      #16212B;
+    --ink-soft: #5B6B78;
+    --rule:     #C7D0D8;
+    --rule-soft:#DFE5EA;
+
+    --agree:    #1F6B63;   /* sources reconcile */
+    --review:   #B47A0B;   /* needs a human */
+    --break:    #9E2436;   /* material divergence */
+
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --sans: 'IBM Plex Sans', system-ui, sans-serif;
+    --disp: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
+
+    --gutter: 22px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  .wrap {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 40px var(--gutter) 90px;
+  }
+
+  /* ---------------- masthead ---------------- */
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin: 0 0 10px;
+  }
+
+  h1 {
+    font-family: var(--disp);
+    font-weight: 700;
+    font-size: clamp(30px, 5.5vw, 46px);
+    line-height: 1.04;
+    letter-spacing: -.015em;
+    margin: 0 0 14px;
+  }
+
+  .standfirst {
+    max-width: 62ch;
+    color: var(--ink-soft);
+    margin: 0 0 22px;
+  }
+
+  /* The provenance note is load-bearing, not decoration: it states
+     what this is and what it is not. It stays at the top. */
+  .provenance {
+    border-left: 3px solid var(--ink);
+    background: var(--panel);
+    padding: 16px 18px;
+    max-width: 72ch;
+    margin: 0 0 34px;
+  }
+  .provenance p { margin: 0 0 9px; font-size: 14px; }
+  .provenance p:last-child { margin-bottom: 0; }
+  .provenance strong { font-weight: 600; }
+
+  /* ---------------- controls ---------------- */
+
+  .controls {
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    padding: 18px;
+    margin-bottom: 30px;
+  }
+
+  .ctl-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+  }
+
+  .field { flex: 1 1 240px; min-width: 0; }
+
+  .field label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin-bottom: 5px;
+  }
+
+  .field input {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 9px 10px;
+    border: 1px solid var(--rule);
+    background: var(--ground);
+    color: var(--ink);
+    border-radius: 0;
+  }
+  .field input:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+  }
+
+  button {
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 500;
+    padding: 10px 18px;
+    border: 1px solid var(--ink);
+    background: var(--ink);
+    color: var(--ground);
+    cursor: pointer;
+    border-radius: 0;
+  }
+  button:hover { background: #24333F; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button:focus-visible { outline: 2px solid var(--break); outline-offset: 2px; }
+
+  button.ghost {
+    background: transparent;
+    color: var(--ink);
+  }
+  button.ghost:hover { background: var(--rule-soft); }
+
+  .keynote {
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    margin: 12px 0 0;
+    max-width: 74ch;
+  }
+
+  /* ---------------- run summary ---------------- */
+
+  .tally {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    border: 1px solid var(--rule);
+    background: var(--panel);
+    margin-bottom: 26px;
+  }
+  .tally.is-hidden { display: none; }
+
+  .tally-cell {
+    flex: 1 1 120px;
+    padding: 14px 16px;
+    border-right: 1px solid var(--rule-soft);
+  }
+  .tally-cell:last-child { border-right: 0; }
+
+  .tally-num {
+    font-family: var(--mono);
+    font-size: 26px;
+    font-weight: 500;
+    line-height: 1;
+    display: block;
+  }
+  .tally-lab {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+
+  /* ---------------- ledger ---------------- */
+
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 7px;
+    margin: 0 0 0;
+  }
+  .section-head h2 {
+    font-family: var(--disp);
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -.01em;
+  }
+  .section-head .count {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+
+  .ledger { list-style: none; margin: 0 0 34px; padding: 0; }
+
+  .row {
+    background: var(--panel);
+    border: 1px solid var(--rule-soft);
+    border-top: 0;
+    padding: 14px 16px;
+  }
+  .row:first-child { border-top: 1px solid var(--rule-soft); }
+
+  .row-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .row-id {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .row-name { font-weight: 600; font-size: 15px; }
+
+  .flag {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border: 1px solid currentColor;
+    white-space: nowrap;
+  }
+  .flag[data-status="agree"]  { color: var(--agree); }
+  .flag[data-status="review"] { color: var(--review); }
+  .flag[data-status="break"]  { color: var(--break); }
+
+  /* Signature element: the divergence rail.
+     Two source values sit either side of a centre line, and the bar
+     shows how far apart they are as a proportion of the larger one.
+     You see the break before you read the number. */
+  .rail { margin-top: 12px; }
+
+  .rail-metric {
+    display: grid;
+    grid-template-columns: 78px 1fr 78px;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 7px;
+  }
+
+  .rail-val {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .rail-val.right { text-align: right; }
+
+  .rail-track {
+    position: relative;
+    height: 20px;
+    border-left: 1px solid var(--rule);
+    border-right: 1px solid var(--rule);
+  }
+  /* the centre line = perfect agreement */
+  .rail-track::before {
+    content: "";
+    position: absolute;
+    left: 50%; top: 0; bottom: 0;
+    width: 1px;
+    background: var(--rule);
+  }
+  .rail-fill {
+    position: absolute;
+    top: 6px;
+    height: 8px;
+    background: var(--agree);
+    transition: width .45s cubic-bezier(.2,.7,.3,1);
+  }
+  .rail-fill[data-status="review"] { background: var(--review); }
+  .rail-fill[data-status="break"]  { background: var(--break); }
+
+  .rail-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    text-align: center;
+    grid-column: 2;
+    margin-top: -3px;
+  }
+
+  /* ---------------- triage panel ---------------- */
+
+  .triage {
+    margin-top: 14px;
+    border-top: 1px dashed var(--rule);
+    padding-top: 12px;
+  }
+
+  .triage-verdict {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin-bottom: 4px;
+  }
+  .triage-body { font-size: 14px; margin: 0 0 10px; max-width: 78ch; }
+
+  .triage-source {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink-soft);
+    margin-bottom: 10px;
+  }
+
+  .decision {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .decision button { font-size: 13px; padding: 7px 13px; }
+
+  .decided {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+  .decided[data-decision="accepted"] { color: var(--agree); }
+  .decided[data-decision="escalated"] { color: var(--break); }
+
+  .thinking {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+
+  .err {
+    border-left: 3px solid var(--break);
+    background: var(--panel);
+    padding: 12px 14px;
+    font-size: 13.5px;
+    margin-bottom: 20px;
+  }
+  .err.is-hidden { display: none; }
+
+  /* ---------------- notes ---------------- */
+
+  .notes {
+    margin-top: 46px;
+    border-top: 2px solid var(--ink);
+    padding-top: 18px;
+  }
+  .notes h2 {
+    font-family: var(--disp);
+    font-size: 20px;
+    margin: 0 0 12px;
+  }
+  .notes h3 {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .11em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin: 20px 0 6px;
+  }
+  .notes p, .notes li { font-size: 14px; max-width: 76ch; }
+  .notes ul { padding-left: 18px; }
+
+  @media (max-width: 620px) {
+    .rail-metric { grid-template-columns: 64px 1fr 64px; gap: 7px; }
+    .rail-val { font-size: 12px; }
+    .tally-cell { flex-basis: 50%; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rail-fill { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <p class="eyebrow">Demonstrator · built for this application</p>
+  <h1>Reconciliation triage</h1>
+  <p class="standfirst">
+    Two systems report the same campaign and disagree. This finds the disagreements,
+    explains the likely cause, and stops for a person before anything is signed off.
+  </p>
+
+  <div class="provenance">
+    <p><strong>What this is.</strong> A working prototype on synthetic data, written for the
+      ZipCare application. It is not client work and contains no client data.</p>
+    <p><strong>Why I built it.</strong> In a previous role I reconciled campaign figures across
+      two systems by hand. The comparison itself was mechanical; the judgement was in deciding
+      which gaps mattered. This automates the mechanical half and routes the rest to a person.</p>
+    <p><strong>What runs where.</strong> Detection is deterministic — plain arithmetic against a
+      variance threshold, no model involved. A language model is used only to draft an explanation
+      for the rows already flagged, and its output is a suggestion that a human accepts or escalates.</p>
+  </div>
+
+  <div class="controls">
+    <div class="ctl-row">
+      <div class="field">
+        <label for="key">Anthropic API key (optional)</label>
+        <input id="key" type="password" placeholder="sk-ant-… — leave blank to use sample explanations" autocomplete="off">
+      </div>
+      <div class="field" style="flex:0 0 auto">
+        <label for="threshold">Variance threshold</label>
+        <input id="threshold" type="text" value="2.0" style="width:90px" inputmode="decimal">
+      </div>
+      <button id="run" type="button">Run reconciliation</button>
+      <button id="reset" type="button" class="ghost">Reset</button>
+    </div>
+    <p class="keynote">
+      The key is held in this tab only — it is never stored, logged or sent anywhere except
+      Anthropic. Calling the API from a browser is fine for a demo like this; production code
+      would put the call behind a server so the key never reaches the client. Without a key
+      the tool runs end to end using pre-written explanations, so you can see the flow.
+    </p>
+  </div>
+
+  <div class="err is-hidden" id="err"></div>
+
+  <div class="tally is-hidden" id="tally">
+    <div class="tally-cell"><span class="tally-num" id="t-total">0</span><span class="tally-lab">Rows compared</span></div>
+    <div class="tally-cell"><span class="tally-num" id="t-agree">0</span><span class="tally-lab">Reconciled</span></div>
+    <div class="tally-cell"><span class="tally-num" id="t-flag">0</span><span class="tally-lab">Flagged</span></div>
+    <div class="tally-cell"><span class="tally-num" id="t-open">0</span><span class="tally-lab">Awaiting a person</span></div>
+  </div>
+
+  <div class="section-head">
+    <h2>Ledger</h2>
+    <span class="count" id="ledger-count">not run</span>
+  </div>
+  <ul class="ledger" id="ledger"></ul>
+
+  <div class="notes">
+    <h2>Implementation notes</h2>
+
+    <h3>The data</h3>
+    <p>
+      Two synthetic sources stand in for an ad-platform export and an internal delivery
+      database: same campaigns, same dates, deliberately imperfect agreement. The seeded
+      faults are a day-boundary shift caused by differing timezones, a late-arriving
+      conversion lag, a campaign missing entirely from one side, and a rounding difference
+      on spend. Everything else matches.
+    </p>
+
+    <h3>How a row is judged</h3>
+    <p>
+      Records are joined on campaign ID and date. For each metric the tool takes the absolute
+      difference as a percentage of the larger value. Under the threshold the row reconciles.
+      Over it, the row is flagged and the size of the worst variance decides whether it reads
+      as needing review or as a material break. None of that involves a model, which matters:
+      the numbers are reproducible and a reviewer can check them by hand.
+    </p>
+
+    <h3>Where the model comes in</h3>
+    <p>
+      Only flagged rows are sent for triage, and only the variance figures go — never the whole
+      dataset. The prompt asks for a short structured verdict: a likely cause, a confidence, and
+      a recommended action. The response is parsed as JSON and rejected if it does not fit the
+      expected shape, so a malformed reply degrades to "needs a person" rather than silently
+      passing something through.
+    </p>
+
+    <h3>Where a person stays in control</h3>
+    <p>
+      Nothing clears itself. Every flagged row holds open until someone accepts the explanation
+      or escalates it, and the counter at the top only falls when a human acts. The model drafts;
+      it does not decide.
+    </p>
+
+    <h3>What I would do next</h3>
+    <ul>
+      <li>Move the API call server-side and keep the key out of the browser entirely.</li>
+      <li>Persist decisions so the same variance is not re-triaged every run, and so there is an audit trail of who accepted what.</li>
+      <li>Feed accepted causes back as few-shot examples, so recurring faults get more accurate over time.</li>
+      <li>Add a regression test per seeded fault type, so a change to the threshold logic fails loudly.</li>
+    </ul>
+  </div>
+
+</div>
+
+<script>
+/* =====================================================================
+   Reconciliation triage — demonstrator
+   ---------------------------------------------------------------------
+   Structure:
+     1. Synthetic data (two "sources" that should agree)
+     2. Deterministic reconciliation  — no model, pure arithmetic
+     3. LLM triage of flagged rows    — drafts an explanation only
+     4. Rendering + human sign-off    — nothing clears without a person
+   ===================================================================== */
+
+const MODEL = "claude-sonnet-5";        // change here if you switch models
+const API_URL = "https://api.anthropic.com/v1/messages";
+
+/* ---------------------------------------------------------------------
+   1. SYNTHETIC DATA
+   Source A stands in for an ad-platform export, Source B for an internal
+   delivery database. Faults are seeded on purpose — see the notes.
+   --------------------------------------------------------------------- */
+
+const SOURCE_A = [
+  { id: "CMP-4417", name: "Q3 Brand — Search",      date: "2026-07-14", impressions: 412_880, clicks: 9_144,  spend: 12_430.00 },
+  { id: "CMP-4417", name: "Q3 Brand — Search",      date: "2026-07-15", impressions: 398_210, clicks: 8_902,  spend: 11_980.00 },
+  { id: "CMP-4423", name: "Q3 Retargeting — Display", date: "2026-07-14", impressions: 1_204_500, clicks: 3_611, spend: 8_240.00 },
+  { id: "CMP-4423", name: "Q3 Retargeting — Display", date: "2026-07-15", impressions: 1_188_040, clicks: 3_540, spend: 8_105.00 },
+  { id: "CMP-4431", name: "Q3 Launch — Video",      date: "2026-07-14", impressions: 745_300, clicks: 12_880, spend: 19_600.00 },
+  { id: "CMP-4448", name: "Q3 Local — Social",      date: "2026-07-15", impressions: 92_410,  clicks: 2_204,  spend: 3_150.00 }
+];
+
+const SOURCE_B = [
+  // matches cleanly
+  { id: "CMP-4417", name: "Q3 Brand — Search",      date: "2026-07-14", impressions: 412_880, clicks: 9_144,  spend: 12_430.00 },
+  // day-boundary shift: clicks landed on the wrong side of midnight
+  { id: "CMP-4417", name: "Q3 Brand — Search",      date: "2026-07-15", impressions: 398_210, clicks: 7_615,  spend: 11_980.00 },
+  // rounding difference on spend only
+  { id: "CMP-4423", name: "Q3 Retargeting — Display", date: "2026-07-14", impressions: 1_204_500, clicks: 3_611, spend: 8_239.62 },
+  // late-arriving data: internal system still catching up
+  { id: "CMP-4423", name: "Q3 Retargeting — Display", date: "2026-07-15", impressions: 1_188_040, clicks: 2_902, spend: 6_640.00 },
+  // material break: impressions materially adrift
+  { id: "CMP-4431", name: "Q3 Launch — Video",      date: "2026-07-14", impressions: 512_770, clicks: 12_880, spend: 19_600.00 }
+  // CMP-4448 deliberately absent — present in A, missing from B
+];
+
+const METRICS = [
+  { key: "impressions", label: "Impressions", fmt: n => n.toLocaleString("en-GB") },
+  { key: "clicks",      label: "Clicks",      fmt: n => n.toLocaleString("en-GB") },
+  { key: "spend",       label: "Spend",       fmt: n => "£" + n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
+];
+
+/* ---------------------------------------------------------------------
+   2. DETERMINISTIC RECONCILIATION
+   Join on id + date, then compare each metric. No model involved: this
+   is reproducible and a reviewer can redo it by hand.
+   --------------------------------------------------------------------- */
+
+const keyOf = r => `${r.id}|${r.date}`;
+
+function variancePct(a, b) {
+  const larger = Math.max(Math.abs(a), Math.abs(b));
+  if (larger === 0) return 0;
+  return (Math.abs(a - b) / larger) * 100;
+}
+
+function reconcile(threshold) {
+  const bIndex = new Map(SOURCE_B.map(r => [keyOf(r), r]));
+  const rows = [];
+
+  for (const a of SOURCE_A) {
+    const b = bIndex.get(keyOf(a));
+
+    // Missing on one side is its own class of problem — treat it
+    // separately rather than letting it fall through as a big variance.
+    if (!b) {
+      rows.push({
+        id: a.id, name: a.name, date: a.date,
+        missing: true,
+        status: "break",
+        worst: 100,
+        metrics: METRICS.map(m => ({ ...m, a: a[m.key], b: null, pct: 100 })),
+        triage: null,
+        decision: null
+      });
+      continue;
+    }
+
+    const metrics = METRICS.map(m => ({
+      ...m,
+      a: a[m.key],
+      b: b[m.key],
+      pct: variancePct(a[m.key], b[m.key])
+    }));
+
+    const worst = Math.max(...metrics.map(m => m.pct));
+
+    // Two flag levels so a rounding difference does not shout as loudly
+    // as a metric that has genuinely come apart.
+    let status = "agree";
+    if (worst >= threshold * 5) status = "break";
+    else if (worst >= threshold) status = "review";
+
+    rows.push({
+      id: a.id, name: a.name, date: a.date,
+      missing: false, status, worst, metrics,
+      triage: null, decision: null
+    });
+  }
+  return rows;
+}
+
+/* ---------------------------------------------------------------------
+   3. LLM TRIAGE
+   Only flagged rows go to the model, and only the variance summary goes
+   with them. The reply must parse as JSON in the expected shape or the
+   row falls back to "needs a person".
+   --------------------------------------------------------------------- */
+
+const SYSTEM_PROMPT = `You triage reconciliation breaks between two campaign reporting systems.
+
+Source A is an advertising platform export. Source B is an internal delivery database.
+
+Common causes, for reference:
+- timezone or day-boundary differences shifting activity between adjacent dates
+- late-arriving data where the internal system has not finished ingesting
+- currency conversion or rounding on monetary fields
+- tagging or tracking failure causing genuine data loss
+- a record missing entirely from one system
+
+Reply with JSON only. No preamble, no markdown fences. Exact shape:
+{"cause":"<one short phrase>","explanation":"<max 2 sentences, plain English>","confidence":"high|medium|low","action":"<what a human should do next, one sentence>"}`;
+
+function describeRow(row) {
+  if (row.missing) {
+    return `Campaign ${row.id} (${row.name}) on ${row.date} is present in Source A but absent from Source B entirely.`;
+  }
+  const lines = row.metrics
+    .map(m => `${m.label}: A=${m.a}, B=${m.b}, variance ${m.pct.toFixed(2)}%`)
+    .join("\n");
+  return `Campaign ${row.id} (${row.name}) on ${row.date}.\n${lines}`;
+}
+
+async function triageWithModel(row, apiKey) {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+      // Required to call the API directly from a browser. In production
+      // this call would sit behind a server and the key would never be here.
+      "anthropic-dangerous-direct-browser-access": "true"
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      max_tokens: 400,
+      system: SYSTEM_PROMPT,
+      messages: [{ role: "user", content: describeRow(row) }]
+    })
+  });
+
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new Error(`API returned ${res.status}. ${detail.slice(0, 200)}`);
+  }
+
+  const data = await res.json();
+  const text = (data.content || [])
+    .filter(b => b.type === "text")
+    .map(b => b.text)
+    .join("\n")
+    .replace(/```json|```/g, "")
+    .trim();
+
+  const parsed = JSON.parse(text);
+
+  // Validate rather than trust. A reply that does not fit the contract
+  // is discarded, not displayed.
+  if (!parsed.cause || !parsed.explanation || !parsed.action) {
+    throw new Error("Response did not match the expected shape.");
+  }
+  return { ...parsed, source: "model" };
+}
+
+/* Fallback explanations so the flow is demonstrable without a key.
+   These are pre-written, and the UI says so. */
+const SAMPLE_TRIAGE = {
+  "CMP-4417|2026-07-15": {
+    cause: "Day-boundary shift",
+    explanation: "Clicks are materially lower in Source B while impressions and spend match exactly. That pattern points to activity being attributed to an adjacent date because the two systems close the day in different timezones.",
+    confidence: "high",
+    action: "Compare the 14th and 15th together and confirm the two-day total reconciles before adjusting anything."
+  },
+  "CMP-4423|2026-07-14": {
+    cause: "Rounding on spend",
+    explanation: "Only the monetary field differs, and by well under a pound. This is consistent with rounding applied at different points in the two pipelines.",
+    confidence: "high",
+    action: "Accept and note the tolerance; consider raising the threshold for spend specifically."
+  },
+  "CMP-4423|2026-07-15": {
+    cause: "Late-arriving data",
+    explanation: "Clicks and spend are both short in Source B while impressions agree, which suggests the internal system has not finished ingesting the day. Impressions typically land first.",
+    confidence: "medium",
+    action: "Re-run this date in 24 hours before treating it as a genuine discrepancy."
+  },
+  "CMP-4431|2026-07-14": {
+    cause: "Possible tracking failure",
+    explanation: "Impressions are adrift by roughly a third while clicks and spend match exactly. Matching downstream metrics alongside a broken upstream one usually means a measurement problem rather than a delivery one.",
+    confidence: "medium",
+    action: "Check the impression tag on this placement and confirm with the delivery team before reporting the figure."
+  },
+  "CMP-4448|2026-07-15": {
+    cause: "Record missing from Source B",
+    explanation: "The campaign appears in the platform export but has no counterpart in the internal database at all. Either it was never ingested or it is filed under a different identifier.",
+    confidence: "medium",
+    action: "Search Source B by campaign name rather than ID to rule out an identifier mismatch."
+  }
+};
+
+/* ---------------------------------------------------------------------
+   4. STATE + RENDERING
+   --------------------------------------------------------------------- */
+
+let rows = [];
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+};
+
+function showError(msg) {
+  const box = $("err");
+  box.textContent = msg;
+  box.classList.remove("is-hidden");
+}
+function clearError() { $("err").classList.add("is-hidden"); }
+
+function updateTally() {
+  const flagged = rows.filter(r => r.status !== "agree");
+  const open = flagged.filter(r => !r.decision);
+  $("t-total").textContent = rows.length;
+  $("t-agree").textContent = rows.filter(r => r.status === "agree").length;
+  $("t-flag").textContent  = flagged.length;
+  $("t-open").textContent  = open.length;
+  $("tally").classList.remove("is-hidden");
+  $("ledger-count").textContent =
+    open.length === 0 ? "all rows signed off" : `${open.length} awaiting a decision`;
+}
+
+function renderRail(row) {
+  const rail = el("div", "rail");
+
+  row.metrics.forEach(m => {
+    const line = el("div", "rail-metric");
+
+    line.appendChild(el("span", "rail-val", m.fmt(m.a)));
+
+    const track = el("div", "rail-track");
+    const fill = el("div", "rail-fill");
+    // Bar grows out from the centre line in proportion to the variance.
+    const w = Math.min(m.pct, 100) / 2;
+    fill.style.left = `${50 - w}%`;
+    fill.style.width = `${w * 2}%`;
+    fill.dataset.status =
+      m.pct >= currentThreshold() * 5 ? "break"
+      : m.pct >= currentThreshold() ? "review" : "agree";
+    track.appendChild(fill);
+    line.appendChild(track);
+
+    line.appendChild(el("span", "rail-val right", m.b === null ? "—" : m.fmt(m.b)));
+
+    rail.appendChild(line);
+    rail.appendChild(el("div", "rail-label", `${m.label} · ${m.pct.toFixed(2)}%`));
+  });
+
+  return rail;
+}
+
+function renderTriage(row, li) {
+  const box = el("div", "triage");
+
+  if (!row.triage) {
+    box.appendChild(el("div", "thinking", "Drafting an explanation…"));
+    li.appendChild(box);
+    return;
+  }
+
+  box.appendChild(el("div", "triage-verdict",
+    `${row.triage.cause} · confidence ${row.triage.confidence || "unstated"}`));
+  box.appendChild(el("p", "triage-body", row.triage.explanation));
+  box.appendChild(el("p", "triage-body", `Suggested next step: ${row.triage.action}`));
+  box.appendChild(el("div", "triage-source",
+    row.triage.source === "model"
+      ? `Drafted by ${MODEL} · not yet reviewed`
+      : "Pre-written sample explanation · no model was called"));
+
+  const decision = el("div", "decision");
+
+  if (row.decision) {
+    const d = el("span", "decided", row.decision === "accepted" ? "Accepted" : "Escalated");
+    d.dataset.decision = row.decision;
+    decision.appendChild(d);
+    const undo = el("button", "ghost", "Undo");
+    undo.type = "button";
+    undo.addEventListener("click", () => { row.decision = null; render(); });
+    decision.appendChild(undo);
+  } else {
+    const accept = el("button", null, "Accept explanation");
+    accept.type = "button";
+    accept.addEventListener("click", () => { row.decision = "accepted"; render(); });
+
+    const escalate = el("button", "ghost", "Escalate");
+    escalate.type = "button";
+    escalate.addEventListener("click", () => { row.decision = "escalated"; render(); });
+
+    decision.appendChild(accept);
+    decision.appendChild(escalate);
+  }
+
+  box.appendChild(decision);
+  li.appendChild(box);
+}
+
+function render() {
+  const list = $("ledger");
+  list.textContent = "";
+
+  rows.forEach(row => {
+    const li = el("li", "row");
+
+    const head = el("div", "row-head");
+    const left = el("div");
+    left.appendChild(el("span", "row-name", row.name));
+    left.appendChild(document.createTextNode(" "));
+    left.appendChild(el("span", "row-id", `${row.id} · ${row.date}`));
+    head.appendChild(left);
+
+    const flag = el("span", "flag",
+      row.missing ? "Missing in B"
+      : row.status === "agree" ? "Reconciled"
+      : row.status === "review" ? "Needs review" : "Break");
+    flag.dataset.status = row.status;
+    head.appendChild(flag);
+    li.appendChild(head);
+
+    li.appendChild(renderRail(row));
+
+    if (row.status !== "agree") renderTriage(row, li);
+
+    list.appendChild(li);
+  });
+
+  updateTally();
+}
+
+function currentThreshold() {
+  const v = parseFloat($("threshold").value);
+  return Number.isFinite(v) && v > 0 ? v : 2.0;
+}
+
+/* ---------------------------------------------------------------------
+   RUN
+   --------------------------------------------------------------------- */
+
+async function run() {
+  clearError();
+  $("run").disabled = true;
+  $("run").textContent = "Running…";
+
+  rows = reconcile(currentThreshold());
+  render();
+
+  const apiKey = $("key").value.trim();
+  const flagged = rows.filter(r => r.status !== "agree");
+
+  for (const row of flagged) {
+    if (apiKey) {
+      try {
+        row.triage = await triageWithModel(row, apiKey);
+      } catch (e) {
+        // Degrade to the sample rather than showing nothing, and say so.
+        showError(`Model triage failed, falling back to sample explanations. ${e.message}`);
+        row.triage = { ...(SAMPLE_TRIAGE[keyOf(row)] || {
+          cause: "Unclassified",
+          explanation: "No automated explanation is available for this row.",
+          confidence: "low",
+          action: "Review the underlying records manually."
+        }), source: "sample" };
+      }
+    } else {
+      row.triage = { ...(SAMPLE_TRIAGE[keyOf(row)] || {
+        cause: "Unclassified",
+        explanation: "No automated explanation is available for this row.",
+        confidence: "low",
+        action: "Review the underlying records manually."
+      }), source: "sample" };
+    }
+    render();
+  }
+
+  $("run").disabled = false;
+  $("run").textContent = "Run reconciliation";
+}
+
+$("run").addEventListener("click", run);
+$("reset").addEventListener("click", () => {
+  rows = [];
+  clearError();
+  $("ledger").textContent = "";
+  $("tally").classList.add("is-hidden");
+  $("ledger-count").textContent = "not run";
+});
+</script>
+</body>
+</html>
